@@ -1,13 +1,13 @@
 {
-  "version": "0.10.0",
+  "version": "0.10.1",
   "platform": "Linux / WSL \u00b7 x86_64 (GNU)",
   "nodeMajors": [
     22,
     24
   ],
-  "installerSource": "39bf0c91273534102c99a4bb051748abce380f21",
-  "installerSha256": "f4030100d66dcabbe13ede9fb0268572156ad21ed290dac8719640b4160d98da",
-  "archiveSha256": "9a2a4ba6f87d90dff39521d1bf8ba79880cb02efa1036752d896689a09b0a2c2",
+  "installerSource": "07c86ed79633670815ecac76955feec06d5bf696",
+  "installerSha256": "cef1cd9b04955f4cf8c957a41b8e80c687331da3352ef03b7a5f01bd9f7549f9",
+  "archiveSha256": "93031dac51fb9538d2fa069fb6042c5b1ef8dcc6ea945c90398d2ef598c04f85",
   "nodeMinimums": {
     "22": "22.23.4",
     "24": "24.22.1"
