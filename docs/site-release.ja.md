@@ -20,6 +20,8 @@
 - Environmentごとに、対象Workerだけの Individual Workers Editor を付与した `CLOUDFLARE_WORKER_DEPLOY_TOKEN` と、親ゾーンの Zone/DNS Read および Workers Metadata Read-Only を付与した `CLOUDFLARE_OBSERVE_TOKEN` を別々に保存する。APIの照合には読み取り用、Wranglerには配備用だけを渡す。どちらかが未設定か両方同じ場合は本番配備しない。旧トークンへの自動切り替えはない。
 - 配備結果が不明な場合は配信メタデータ、配備履歴、受入記録を先に照合する。再実行で同一コミットの配備をやり直さない。
 
+本番のHTMLにCloudflare Web Analyticsが自動挿入されている場合、配信バイトが完全一致しなくても、既存2サイトの通常配備に限り、末尾の既知形式のスクリプト1個と直後の改行1つを除いた全バイトのSHA-256が候補と一致すれば照合を通す。挿入以外の差、HTML以外の配信ファイル、Markdown応答の照合条件は変更しない。
+
 ## タグによる例外公開
 
 別途承認された例外公開では、対象サイトの契約と同じバージョンで `site/ihat-docs/v<version>` または `site/hatter/v<version>` の初回pushのみを使う。既存Environmentの必須レビューを維持し、この経路だけが既存の `CLOUDFLARE_DEPLOY_TOKEN` を使う。手動実行・再実行は配信済みの同一ソースとバージョンの照合専用で、ロールバックは別操作とする。
