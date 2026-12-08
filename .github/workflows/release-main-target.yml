@@ -92,7 +92,7 @@ jobs:
         run: |
           printf 'Prepared source `%s`, archive SHA256 `%s`.\n' "$SITE_RELEASE_SOURCE_SHA" "$RELEASE_HASH" >> "$GITHUB_STEP_SUMMARY"
           if test "$SITE_DEPLOY_ENABLED" != true; then
-            echo 'NOT DEPLOYED: configure reviewed site production Environment, effective required reviewers and its CLOUDFLARE_DEPLOY_TOKEN; then set SITE_DEPLOY_ENABLED=true. Private plan limitations must be resolved first.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'NOT DEPLOYED: configure reviewed site production Environment, effective required reviewers and its distinct CLOUDFLARE_WORKER_DEPLOY_TOKEN and CLOUDFLARE_OBSERVE_TOKEN; then set SITE_DEPLOY_ENABLED=true and SITE_AUTO_MAIN_DEPLOY_ENABLED=true. Private plan limitations must be resolved first.' >> "$GITHUB_STEP_SUMMARY"
           fi
   deploy:
     needs: prepare
@@ -128,7 +128,8 @@ jobs:
       - name: Deploy exact archive and verify production; never create a public preview
         env:
           GH_TOKEN: ${{ github.token }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
+          CLOUDFLARE_WORKER_DEPLOY_TOKEN: ${{ secrets.CLOUDFLARE_WORKER_DEPLOY_TOKEN }}
+          CLOUDFLARE_OBSERVE_TOKEN: ${{ secrets.CLOUDFLARE_OBSERVE_TOKEN }}
           EXPECTED_ARCHIVE_SHA256: ${{ needs.prepare.outputs.sha256 }}
           WRANGLER_SEND_METRICS: 'false'
         run: python3 .github/scripts/site_release.py deploy "$RUNNER_TEMP/site-release"
