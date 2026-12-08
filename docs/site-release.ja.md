@@ -1,26 +1,27 @@
 # 所有リポジトリからのサイト公開
 
-公開先: https://ihat.online、Worker `ihat-docs-site`。`.github/site-release.json` が責務・version・domain・build root・出力を束縛する正本。中央管理repoのcheckoutやcredentialは不要。
+| 対象 | 公開先 | 既存Worker | 本番Environment |
+|---|---|---|---|
+| iHAT Docs | https://ihat.online | `ihat-docs-site` | `site-production-ihat-docs` |
+| Hatter | https://hatter.ihat.online | `hatter-site` | `site-production-hatter` |
 
-1. 対象siteのversionを更新するPRをmainへマージし、requiredWorkflowsの成功を待つ。
-2. このrepoのmain commitへ `site/ihat-docs/v<version>` のタグを付けてpushする。versionは契約と完全一致させる。
-3. `Release site from owned version tag` が無資格でbuildし、配信全fileのhashとsourceを持つarchiveを保存する。mainマージだけでは本番変更しない。
-4. 有効化済みのproduction Environmentで承認後、同じarchiveを配備・全asset照合し、rollbackと受入receiptを残す。新しいレビューWorkerやworkers.dev公開は作らない。
+`.github/site-release.json` がサイト・バージョン・配備先・出力の正本。両サイトで親ゾーン `ihat.online` を使うが、Workerの書き込み権限と本番Environmentはサイト単位で分ける。
 
-## 有効化前の設定
+## 通常の本番配備
 
-`site-production-ihat-docs` Environmentに実効的なrequired reviewersと `site/**` tag制限を設定する。Environment secret `CLOUDFLARE_DEPLOY_TOKEN` は既存accountとこのdomainの必要権限だけを持つ専用tokenとし、本人用の広いaccount管理tokenをコピーしない。Cloudflareはこの経路でGitHub OIDC認証を提供するものとして扱わない。Workers Scripts Writeはaccount単位の権限であり、repo/Worker単位の隔離を保証しない。より強い隔離が必要な場合はcredential broker等の別経路を設計する。
+1. PRをレビューし、必須チェック `site-source`・`repository-policy` の合格後に、バイパスを許可しないルールセットで保護された `main` にマージする。
+2. `Site source acceptance` と `OSS policy` が初回実行で合格したコミットに対して、`Release sites from successful main CI` が両サイトの候補を生成する。通常経路にタグは不要。
+3. 下記条件とサイト別の本番レビューを満たした場合だけ、候補を既存Workerに配備する。本番のアーカイブSHA-256、全配信ファイル、Markdownルート、ドメインとDNS不変、プレビュー無効を受入記録で照合する。候補生成成功や配備スキップだけでは本番反映としない。
 
-設定と既存bindingを確認後、repo variable `SITE_DEPLOY_ENABLED=true` で有効化する。未設定ではarchive準備までに止まり、SummaryにNOT DEPLOYEDを表示する。必要なprovider/Environment設定をソース修正だけで完了扱いにしない。private repoではGitHub planによりrequired reviewersが使えない場合があり、実効的な承認が確認できるまで自動配備を有効にしない。
+## mainから配備する条件
 
-実行例（versionは契約から解決）:
+- リポジトリ変数 `SITE_DEPLOY_ENABLED=true` と `SITE_AUTO_MAIN_DEPLOY_ENABLED=true` が必要。
+- それぞれの本番Environmentでブランチ `main` を明示的に許可し、既存の必須レビューとサイト別タグ制限を維持する。
+- Environmentごとに、対象Workerだけの Individual Workers Editor を付与した `CLOUDFLARE_WORKER_DEPLOY_TOKEN` と、親ゾーンの Zone/DNS Read および Workers Metadata Read-Only を付与した `CLOUDFLARE_OBSERVE_TOKEN` を別々に保存する。APIの照合には読み取り用、Wranglerには配備用だけを渡す。どちらかが未設定か両方同じ場合は本番配備しない。旧トークンへの自動切り替えはない。
+- 配備結果が不明な場合は配信メタデータ、配備履歴、受入記録を先に照合する。再実行で同一コミットの配備をやり直さない。
 
-```sh
-release_tag=$(python3 -c 'import json; s=json.load(open(".github/site-release.json"))["sites"][0]; print("site/"+s["id"]+"/v"+s["version"])')
-git tag "$release_tag"
-git push origin "$release_tag"
-```
+## タグによる例外公開
 
-初回tag pushだけがwrite可能。rerun/手動実行では既に同じsource/versionが配信されている場合のread-backのみ許可し、失敗を理由にdeployを自動再試行しない。古いversionへの切戻しは保存されたrollback versionとreceiptを確認した別操作として扱う。artifact/receiptは90日保存し、長期保存はこのrepoのRelease/保管経路へ移す。private sourceを公開に変更する操作は含まない。
+別途承認された例外公開では、対象サイトの契約と同じバージョンで `site/ihat-docs/v<version>` または `site/hatter/v<version>` の初回pushのみを使う。既存Environmentの必須レビューを維持し、この経路だけが既存の `CLOUDFLARE_DEPLOY_TOKEN` を使う。手動実行・再実行は配信済みの同一ソースとバージョンの照合専用で、ロールバックは別操作とする。
 
 参考: [Cloudflare GitHub Actions](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/)、[GitHub Environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)。
