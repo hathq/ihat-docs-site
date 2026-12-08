@@ -1,6 +1,11 @@
 name: Prepare and release one main site
 on:
   workflow_call:
+    secrets:
+      CLOUDFLARE_WORKER_DEPLOY_TOKEN:
+        required: true
+      CLOUDFLARE_OBSERVE_TOKEN:
+        required: true
     inputs:
       site:
         required: true
