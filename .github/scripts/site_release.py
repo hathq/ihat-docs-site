@@ -195,7 +195,38 @@ def unpack(archive, expected, destination):
     return receipt
 
 
-def verify_assets(origin, expected):
+ANALYTICS_ORIGINS = {'ihat-docs': 'https://ihat.online', 'hatter': 'https://hatter.ihat.online'}
+ANALYTICS_SCRIPT_SOURCE = b'https://static.cloudflareinsights.com/beacon.min.js/'
+ANALYTICS_SUFFIX = re.compile(
+    rb'<script type="module" src="https://static\.cloudflareinsights\.com/beacon\.min\.js/v[0-9a-f]{45}" '
+    rb'integrity="sha512-[A-Za-z0-9+/]{86}==" '
+    rb"data-cf-beacon='(\{[^'<>&\x00-\x1f\x7f-\xff]{1,2048}\})' "
+    rb'crossorigin="anonymous"></script>\n(?=</body></html>\n?\Z)'
+)
+
+
+def asset_matches(body, digest, name, origin, site_id=None):
+    if hashlib.sha256(body).hexdigest() == digest:
+        return True
+    if (not name.endswith('.html') or ANALYTICS_ORIGINS.get(site_id) != origin
+            or body.count(ANALYTICS_SCRIPT_SOURCE) != 1):
+        return False
+    match = ANALYTICS_SUFFIX.search(body)
+    if not match:
+        return False
+    try:
+        data = json.loads(match.group(1))
+    except (ValueError, RecursionError):
+        return False
+    if not isinstance(data, dict) or not data:
+        return False
+    view = memoryview(body)
+    prepared = hashlib.sha256(view[:match.start()])
+    prepared.update(view[match.end():])
+    return prepared.hexdigest() == digest
+
+
+def verify_assets(origin, expected, site_id=None):
     # Cloudflare consumes these controls instead of serving them as public URLs.
     expected = {name: sha for name, sha in expected.items() if name not in ['_headers', '_redirects']}
     deadline = time.monotonic() + 120
@@ -206,13 +237,13 @@ def verify_assets(origin, expected):
             if time.monotonic() >= deadline:
                 break
             # Nuxt's .html assets redirect to canonical paths; generated 404
-            # pages may legitimately retain 404 status. Admit only exact bytes.
+            # pages may legitimately retain 404 status. Match the prepared hash.
             response = subprocess.run(['curl', '--silent', '--show-error', '--location', '--max-redirs', '5', '--proto-redir', '=https', '--connect-timeout', '5', '--max-time', '30', '--max-filesize', '104857600', origin + '/' + urllib.parse.quote(path)], capture_output=True)
-            if response.returncode == 0 and hashlib.sha256(response.stdout).hexdigest() == digest:
+            if response.returncode == 0 and asset_matches(response.stdout, digest, name, origin, site_id):
                 return
             if attempt < 19:
                 time.sleep(3)
-        raise ValueError('Production asset verification failed')
+        raise ValueError(f'Production asset verification failed (asset readback): {ascii(name)[:160]}')
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
         list(pool.map(one, expected.items()))
 
@@ -373,7 +404,7 @@ def deploy(root, contract, site, output, expected):
         options = {'env': wrangler_environment(os.environ, writer)} if is_main else {}
         subprocess.run([str(wrangler), 'deploy', '--config', str(output / 'wrangler.json')],
                        cwd=root, check=True, **options)
-    verify_assets(site['origin'], receipt['files'])
+    verify_assets(site['origin'], receipt['files'], site['id'] if is_main else None)
     verify_delivery(site['origin'], receipt)
     if before != domains():
         raise ValueError('Custom domain binding changed; do not replay deployment')

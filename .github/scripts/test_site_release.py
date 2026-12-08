@@ -7,7 +7,7 @@ import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
-from site_release import select, selected_site, pack, unpack, admit, admit_main, deploy, deployment_config, verify_main_protection, verify_assets, deployment_tool, deployment_tokens
+from site_release import select, selected_site, pack, unpack, admit, admit_main, deploy, deployment_config, verify_main_protection, verify_assets, deployment_tool, deployment_tokens, asset_matches
 from subprocess import CompletedProcess
 
 
@@ -264,6 +264,61 @@ class SiteReleaseTests(unittest.TestCase):
         with patch('site_release.time.monotonic',side_effect=[0,121]),patch('site_release.subprocess.run') as run:
             with self.assertRaises(ValueError):verify_assets('https://example.org',expected)
             run.assert_not_called()
+
+
+class AnalyticsReadbackTests(unittest.TestCase):
+    prepared = b'<!doctype html><html><body><script></script></body></html>'
+    beacon = (b'<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/v'
+              + b'a' * 45 + b'" integrity="sha512-' + b'A' * 86 + b'==" '
+              + b"data-cf-beacon='{\"token\":\"" + b'0' * 32 + b"\"}' crossorigin=\"anonymous\"></script>\n")
+
+    def injected(self, beacon):
+        return self.prepared.replace(b'</body>', beacon + b'</body>')
+
+    def test_matches_exact_archive_or_one_known_analytics_insertion(self):
+        digest = hashlib.sha256(self.prepared).hexdigest()
+        for name in ['index.html', 'ja/index.html', '404.html']:
+            for site_id, origin in [('ihat-docs', 'https://ihat.online'), ('hatter', 'https://hatter.ihat.online')]:
+                with self.subTest(name=name, origin=origin):
+                    self.assertTrue(asset_matches(self.prepared, digest, name, origin, site_id))
+                    self.assertTrue(asset_matches(self.injected(self.beacon), digest, name, origin, site_id))
+        # Other environments still accept byte-identical assets only.
+        self.assertTrue(asset_matches(self.prepared, digest, 'index.html', 'https://example.org'))
+
+    def test_analytics_does_not_relax_origin_type_count_attributes_or_bytes(self):
+        digest = hashlib.sha256(self.prepared).hexdigest()
+        origin = 'https://ihat.online'
+        injected = self.injected(self.beacon)
+        for name, target_origin, site_id in [
+            ('site.json', origin, 'ihat-docs'), ('index.html', 'https://example.org', 'ihat-docs'),
+            ('index.html', origin, 'hatter'), ('index.html', origin, None)
+        ]:
+            self.assertFalse(asset_matches(injected, digest, name, target_origin, site_id))
+        cases = [
+            self.injected(self.beacon.replace(b'static.cloudflareinsights.com', b'example.org')),
+            self.injected(self.beacon.replace(b'type="module"', b'type="module" async')),
+            self.injected(self.beacon.replace(b' crossorigin=', b' onload="evil" crossorigin=')),
+            self.injected(self.beacon.replace(b'crossorigin="anonymous"', b'crossorigin="use-credentials"')),
+            self.injected(self.beacon.replace(b'"token"', b'unquoted')),
+            self.injected(self.beacon.replace(b'":"', b'":"&lt;')),
+            self.injected(self.beacon[:-1]),
+            self.injected(self.beacon + b'\n'),
+            self.injected(self.beacon + self.beacon),
+            self.injected(self.beacon + b'<script></script>'),
+            self.prepared.replace(b'<body>', b'<body>' + self.beacon),
+            injected.replace(b'<!doctype html>', b'<!doctype HTML>'),
+        ]
+        for body in cases:
+            with self.subTest(body=body):
+                self.assertFalse(asset_matches(body, digest, 'index.html', origin, 'ihat-docs'))
+
+    def test_asset_readback_failure_names_asset_not_response(self):
+        expected = {'ja/index.html': hashlib.sha256(self.prepared).hexdigest()}
+        with patch('site_release.subprocess.run', return_value=CompletedProcess([], 0, b'not public')), \
+                patch('site_release.time.sleep'):
+            with self.assertRaisesRegex(ValueError, r'asset readback\): .ja/index\.html.') as ctx:
+                verify_assets('https://ihat.online', expected, 'ihat-docs')
+        self.assertNotIn('not public', str(ctx.exception))
 
 
 class AgentDeliveryTests(unittest.TestCase):
